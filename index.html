@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vinyyliseuranta</title>
+<style>
+  :root {
+    --bg: transparent; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73;
+    --line: #e5e5ea; --soft: #f2f2f7; --up: #1a7f37; --down: #c62828; --accent: #1d1d1f;
+  }
+  :root[data-theme="dark"] {
+    --card: #1c1c1e; --text: #f2f2f7; --muted: #a1a1a6;
+    --line: #3a3a3c; --soft: #2c2c2e; --up: #4cc26a; --down: #ff6b6b; --accent: #f2f2f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 12px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+  h1 { font-size: 18px; margin: 0; }
+  .meta { color: var(--muted); font-size: 12px; }
+
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; overflow-x: auto; }
+  .tabs button { border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600;
+                 padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pills button { border: 1px solid var(--line); background: var(--card); color: var(--text);
+                  border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .pills button[aria-pressed="true"] { background: var(--accent); color: var(--card); border-color: var(--accent); }
+  .pills.period { margin-left: auto; }
+  .hint { color: var(--muted); font-size: 12px; margin: -4px 0 10px; }
+
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+  h2 { font-size: 14px; margin: 4px 0 6px; }
+  h2.up { color: var(--up); } h2.down { color: var(--down); }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li.row { display: grid; grid-template-columns: auto 40px 1fr auto auto; align-items: center; gap: 10px;
+           padding: 7px 0; border-top: 1px solid var(--line); }
+  li.row:first-child { border-top: 0; }
+  .rank { color: var(--muted); font-size: 12px; min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
+  li.row.norank { grid-template-columns: 40px 1fr auto auto; }
+  img.th, .noimg { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; background: var(--soft); display: block; }
+  a { color: inherit; text-decoration: none; }
+  a:hover .t { text-decoration: underline; }
+  .name { min-width: 0; }
+  .t { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .num b { display: block; }
+  .num small { color: var(--muted); }
+  .num small.up { color: var(--up); } .num small.down { color: var(--down); }
+  svg.sp { display: block; }
+  .empty { color: var(--muted); padding: 12px 0; }
+  .more { display: block; margin: 8px auto 4px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+          border-radius: 999px; padding: 4px 14px; font: inherit; font-size: 12px; cursor: pointer; }
+
+  ul.plain { list-style: none; margin: 0; padding: 0; columns: 2 280px; column-gap: 24px; }
+  ul.plain li { padding: 4px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
+  ul.plain .y { color: var(--muted); }
+  footer { color: var(--muted); font-size: 11px; margin-top: 10px; }
+  @media (max-width: 480px) { li.row svg.sp { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">Vinyyliseuranta</h1>
+    <span class="meta" id="meta"></span>
+  </header>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="oma">Oma kokoelma</button>
+    <button role="tab" data-tab="fi">Kotimaiset</button>
+    <button role="tab" data-tab="nop">Ei hintatietoja</button>
+  </nav>
+  <div class="bar">
+    <div class="pills" id="sub"></div>
+    <div class="pills period" id="period"></div>
+  </div>
+  <p class="hint" id="hint"></p>
+  <main id="view"></main>
+  <footer id="foot"></footer>
+</div>
+
+<script>
+(() => {
+  // URL-parametrit: ?tab=oma|fi|nop &view=wanted|hot|rising|rare|price &period=30 &n=8 &theme=dark &title=... &demo=1
+  const q = new URLSearchParams(location.search);
+  const N = +q.get("n") || 8;          // nousseet/laskeneet-sarakkeiden pituus
+  const PAGE = 25;                     // listojen pituus ennen "Näytä lisää"
+  const RARE_MIN_WANT = 25;            // harvinaisissa vähintään näin monta halukasta
+  const DAY = 864e5;
+  if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme");
+  if (q.get("title")) document.getElementById("title").textContent = q.get("title");
+
+  const state = { tab: q.get("tab") || "oma", view: q.get("view") || "wanted", period: +q.get("period") || 30, shown: PAGE };
+  const data = { oma: null, fi: null };
+
+  const FI_VIEWS = [
+    ["wanted", "Halutuimmat", "Eniten Discogs-toivelistoilla olevat Suomessa julkaistut vinyylit."],
+    ["hot", "Kuumimmat", "Discogsin oma \"hot\"-järjestys: mikä on pinnalla juuri nyt."],
+    ["rising", "Kiinnostus kasvaa", "Eniten uusia toivelistalisäyksiä valitulla jaksolla."],
+    ["rare", "Harvinaiset", `Moni haluaa, harva omistaa (vähintään ${RARE_MIN_WANT} halukasta).`],
+    ["price", "Hintakehitys", "Halvimman myynnissä olevan kappaleen hinta, 7 päivän keskiarvo."],
+  ];
+  const PERIODS = [7, 30, 90, 365];
+
+  // ---------- apurit ----------
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const toDate = s => new Date(s + "T00:00:00Z");
+  const nf = new Intl.NumberFormat("fi-FI");
+  const pct = new Intl.NumberFormat("fi-FI", { style: "percent", maximumFractionDigits: 1, signDisplay: "always" });
+  let money = v => v.toFixed(2) + " €";
+  const setCurrency = c => { const f = new Intl.NumberFormat("fi-FI", { style: "currency", currency: c || "EUR" }); money = v => f.format(v); };
+
+  // Sarjan keskiarvo aikavälillä [from, to]
+  function avg(pts, key, from, to) {
+    const xs = pts.filter(p => p[key] != null && toDate(p.d) >= from && toDate(p.d) <= to).map(p => p[key]);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  }
+  // Muutos jakson aikana: nyt = viim. 7 pv keskiarvo, silloin = 7 pv keskiarvo jakson alussa
+  function change(pts, key, period, smooth = 7) {
+    const s = pts.filter(p => p[key] != null);
+    if (s.length < 2) return null;
+    const last = toDate(s[s.length - 1].d);
+    const now = avg(s, key, new Date(last - (smooth - 1) * DAY), last);
+    const end = new Date(last - period * DAY);
+    let then = avg(s, key, new Date(end - (smooth - 1) * DAY), end);
+    if (then == null) {
+      const first = toDate(s[0].d);
+      if (last - first < Math.min(period, 7) * DAY) return null;
+      then = avg(s, key, first, new Date(+first + (smooth - 1) * DAY));
+    }
+    if (now == null || !then) return null;
+    const since = new Date(last - Math.max(period, 30) * DAY);
+    return { now, then, abs: now - then, rel: (now - then) / then, spark: s.filter(p => toDate(p.d) >= since).map(p => p[key]) };
+  }
+  const latest = r => (r.points || [])[r.points.length - 1] || {};
+  const latestPrice = r => { const s = (r.points || []).filter(p => p.p != null); return s.length ? s[s.length - 1].p : null; };
+
+  function spark(vals, cls) {
+    const w = 70, h = 24;
+    if (!vals || vals.length < 2) return `<span></span>`;
+    const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+    const pts = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - 2 - (v - min) / span * (h - 4)).toFixed(1)}`).join(" ");
+    return `<svg class="sp" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--${cls})" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+  }
+
+  function row(r, { rank = "", right = "", sub = "", sp = "<span></span>" }) {
+    return `<li class="row${rank === "" ? " norank" : ""}">${rank === "" ? "" : `<span class="rank">${rank}</span>`}
+      ${r.thumb ? `<img class="th" src="${esc(r.thumb)}" alt="" loading="lazy">` : `<div class="noimg"></div>`}
+      <a class="name" href="${esc(r.url)}" target="_blank" rel="noopener"><span class="t">${esc(r.title)}</span>
+        <span class="a">${esc(r.artist)}${r.year ? " · " + r.year : ""}</span></a>
+      ${sp}
+      <div class="num"><b>${right}</b>${sub ? `<small class="${sub.cls || ""}">${sub.text ?? sub}</small>` : ""}</div></li>`;
+  }
+
+  const emptyLi = msg => `<li class="empty">${msg}</li>`;
+  const NOHIST = "Ei vielä tarpeeksi historiaa. Muutokset alkavat näkyä noin viikon päivitysten jälkeen.";
+
+  // ---------- näkymät ----------
+  function upDown(store) {
+    const rows = [];
+    for (const r of Object.values(store.releases || {})) {
+      const c = change(r.points || [], "p", state.period);
+      if (c) rows.push({ r, c });
+    }
+    const up = rows.filter(x => x.c.rel > 0.005).sort((a, b) => b.c.rel - a.c.rel).slice(0, N);
+    const down = rows.filter(x => x.c.rel < -0.005).sort((a, b) => a.c.rel - b.c.rel).slice(0, N);
+    const li = (x, cls) => row(x.r, { right: money(x.c.now), sub: { cls, text: pct.format(x.c.rel) }, sp: spark(x.c.spark, cls) });
+    const none = rows.length ? "Ei muutoksia valitulla jaksolla." : NOHIST;
+    return `<div class="cols">
+      <section><h2 class="up">▲ Nousseet</h2><ol>${up.map(x => li(x, "up")).join("") || emptyLi(none)}</ol></section>
+      <section><h2 class="down">▼ Laskeneet</h2><ol>${down.map(x => li(x, "down")).join("") || emptyLi(none)}</ol></section></div>`;
+  }
+
+  function listSection(items, render) {
+    if (!items.length) return `<section><ol>${emptyLi(NOHIST)}</ol></section>`;
+    const shown = items.slice(0, state.shown);
+    return `<section><ol>${shown.map(render).join("")}</ol>
+      ${items.length > state.shown ? `<button class="more" data-more>Näytä lisää (${items.length - state.shown})</button>` : ""}</section>`;
+  }
+
+  function priceNote(r) {
+    const p = latestPrice(r);
+    return p != null ? `alk. ${money(p)}` : "ei myynnissä";
+  }
+
+  function fiView(store) {
+    const R = store.releases || {};
+    switch (state.view) {
+      case "wanted": {
+        const items = (store.wanted || []).map(id => R[id]).filter(Boolean);
+        return listSection(items, (r, i) => { const l = latest(r);
+          return row(r, { rank: i + 1, right: `${nf.format(l.w || 0)} haluaa`, sub: `${nf.format(l.h || 0)} omistaa · ${priceNote(r)}` }); });
+      }
+      case "hot": {
+        const items = (store.hot || []).map(id => R[id]).filter(Boolean);
+        return listSection(items, (r, i) => { const l = latest(r);
+          return row(r, { rank: i + 1, right: priceNote(r).replace("alk. ", ""), sub: `${nf.format(l.w || 0)} haluaa · ${nf.format(l.h || 0)} omistaa` }); });
+      }
+      case "rising": {
+        const items = Object.values(R).map(r => ({ r, c: change(r.points || [], "w", state.period, 1) }))
+          .filter(x => x.c && x.c.abs > 0).sort((a, b) => b.c.abs - a.c.abs);
+        return listSection(items, (x, i) => row(x.r, { rank: i + 1, right: `+${nf.format(Math.round(x.c.abs))} halukasta`,
+          sub: { cls: "up", text: `${pct.format(x.c.rel)} · nyt ${nf.format(Math.round(x.c.now))}` }, sp: spark(x.c.spark, "up") }));
+      }
+      case "rare": {
+        const items = Object.values(R).map(r => ({ r, l: latest(r) }))
+          .filter(x => (x.l.w || 0) >= RARE_MIN_WANT)
+          .map(x => ({ ...x, ratio: x.l.w / Math.max(x.l.h || 0, 1) }))
+          .sort((a, b) => b.ratio - a.ratio);
+        return listSection(items, (x, i) => row(x.r, { rank: i + 1,
+          right: `${x.ratio.toLocaleString("fi-FI", { maximumFractionDigits: 1 })} × kysyntä`,
+          sub: `${nf.format(x.l.w)} haluaa / ${nf.format(x.l.h || 0)} omistaa · ${priceNote(x.r)}` }));
+      }
+      case "price": return upDown(store);
+    }
+    return "";
+  }
+
+  function noPriceView(store) {
+    const items = Object.values(store.releases || {}).filter(r => r.has_price_today === false)
+      .sort((a, b) => (a.artist || "").localeCompare(b.artist || "", "fi") || (a.title || "").localeCompare(b.title || "", "fi"));
+    document.getElementById("hint").textContent =
+      `${items.length} vinyyliä kokoelmastasi, joita kukaan ei tällä hetkellä myy Discogsissa.`;
+    if (!items.length) return `<section><ol>${emptyLi("Kaikilla kokoelman vinyyleillä on hintatieto.")}</ol></section>`;
+    return `<section><ul class="plain">${items.map(r =>
+      `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.artist)} – ${esc(r.title)}</a>${r.year ? ` <span class="y">(${r.year})</span>` : ""}</li>`).join("")}</ul></section>`;
+  }
+
+  // ---------- piirto ----------
+  function render() {
+    document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === state.tab));
+    const sub = document.getElementById("sub"), per = document.getElementById("period"), hint = document.getElementById("hint");
+    const store = state.tab === "fi" ? data.fi : data.oma;
+    hint.textContent = "";
+    if (store) setCurrency(store.currency);
+
+    sub.innerHTML = state.tab === "fi"
+      ? FI_VIEWS.map(([k, label]) => `<button data-view="${k}" aria-pressed="${k === state.view}">${label}</button>`).join("") : "";
+    const usesPeriod = state.tab === "oma" || (state.tab === "fi" && ["rising", "price"].includes(state.view));
+    per.innerHTML = usesPeriod
+      ? PERIODS.map(d => `<button data-period="${d}" aria-pressed="${d === state.period}">${d === 365 ? "1 v" : d + " pv"}</button>`).join("") : "";
+
+    let html;
+    if (!store) html = `<section><ol>${emptyLi("Tietoja ei saatu ladattua.")}</ol></section>`;
+    else if (state.tab === "oma") { hint.textContent = "Oman kokoelmasi vinyylit: halvin myynnissä oleva kappale, 7 päivän keskiarvo."; html = upDown(store); }
+    else if (state.tab === "fi") { hint.textContent = FI_VIEWS.find(v => v[0] === state.view)[2]; html = fiView(store); }
+    else html = noPriceView(store);
+    document.getElementById("view").innerHTML = html;
+
+    if (store) {
+      const n = Object.keys(store.releases || {}).length;
+      const upd = store.updated ? new Date(store.updated).toLocaleDateString("fi-FI") : "";
+      document.getElementById("meta").textContent =
+        `${n} vinyyliä${upd ? " · päivitetty " + upd : ""}${store.demo ? " · esimerkkidata" : ""}`;
+    }
+    document.getElementById("foot").textContent = "Tiedot: Discogs. Hinta on halvin myynnissä oleva kappale, ei toteutunut kauppahinta.";
+    postHeight();
+  }
+
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.tab) { state.tab = b.dataset.tab; state.shown = PAGE; }
+    else if (b.dataset.view) { state.view = b.dataset.view; state.shown = PAGE; }
+    else if (b.dataset.period) state.period = +b.dataset.period;
+    else if (b.hasAttribute("data-more")) state.shown += PAGE;
+    else return;
+    render();
+  });
+
+  function postHeight() {
+    try { parent.postMessage({ vinyyliWidgetHeight: document.documentElement.scrollHeight }, "*"); } catch (e) {}
+  }
+  addEventListener("resize", postHeight);
+
+  // ---------- esimerkkidata (?demo=1) ----------
+  function demo() {
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const today = Date.UTC(2026, 11, 14), days = 120;
+    const series = (base, drift, noise, key, round) => {
+      const out = []; let v = base;
+      for (let d = days; d >= 0; d--) { v *= 1 + drift + (rnd() - 0.5) * noise;
+        out.push({ d: new Date(today - d * DAY).toISOString().slice(0, 10), [key]: round ? Math.round(v) : +v.toFixed(2) }); }
+      return out;
+    };
+    const mk = (i, prefix) => ({ artist: `${prefix} ${String.fromCharCode(65 + i % 26)}${i >= 26 ? i : ""}`, title: `Esimerkkilevy ${i + 1}`,
+      year: 1968 + Math.floor(rnd() * 30), thumb: "", url: "#" });
+    const oma = { currency: "EUR", demo: true, updated: new Date(today).toISOString(), releases: {} };
+    for (let i = 0; i < 40; i++) {
+      const r = mk(i, "Artisti"); const priced = rnd() > 0.2;
+      r.points = priced ? series(8 + rnd() * 60, (rnd() - 0.5) * 0.006, 0.03, "p") : [];
+      r.has_price_today = priced; oma.releases[i] = r;
+    }
+    const fi = { currency: "EUR", demo: true, updated: new Date(today).toISOString(), releases: {}, wanted: [], hot: [] };
+    for (let i = 0; i < 60; i++) {
+      const r = mk(i, "Yhtye"); const w0 = 20 + rnd() * 900, h0 = 5 + rnd() * 1500;
+      const wp = series(w0, rnd() * 0.004, 0.004, "w", true), pp = series(10 + rnd() * 120, (rnd() - 0.5) * 0.006, 0.03, "p");
+      r.points = wp.map((p, k) => ({ ...p, h: Math.round(h0 + k * rnd()), p: rnd() > 0.1 ? pp[k].p : undefined }));
+      fi.releases[1000 + i] = r;
+    }
+    fi.wanted = Object.keys(fi.releases).sort((a, b) => latest(fi.releases[b]).w - latest(fi.releases[a]).w);
+    fi.hot = Object.keys(fi.releases).sort(() => rnd() - 0.5).slice(0, 30);
+    return { oma, fi };
+  }
+
+  async function getJSON(url) {
+    try { const r = await fetch(url + "?v=" + Date.now()); return r.ok ? await r.json() : null; } catch (e) { return null; }
+  }
+
+  (async () => {
+    if (q.has("demo")) Object.assign(data, demo());
+    else [data.oma, data.fi] = await Promise.all([getJSON("data/collection.json"), getJSON("data/finland.json")]);
+    render();
+  })();
+})();
+</script>
+</body>
+</html>
