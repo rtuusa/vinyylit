@@ -1,0 +1,39 @@
+yaml
+name: Päivitä vinyylitiedot
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # joka yö klo 03:17 UTC
+  workflow_dispatch:        # käsin käynnistys Actions-välilehdeltä
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vinyylit
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Hae tiedot Discogsista
+        env:
+          DISCOGS_TOKEN: ${{ secrets.DISCOGS_TOKEN }}
+          DISCOGS_USERNAME: ${{ vars.DISCOGS_USERNAME }}
+          DISCOGS_CURRENCY: ${{ vars.DISCOGS_CURRENCY }}
+          FI_WANTED: ${{ vars.FI_WANTED }}
+          FI_HOT: ${{ vars.FI_HOT }}
+        run: python fetch_data.py
+      - name: Tallenna tulokset
+        run: |
+          git config user.name "vinyylibotti"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/
+          git diff --cached --quiet || git commit -m "Vinyylitiedot $(date -u +%F)"
+          git push
