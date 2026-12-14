@@ -2,8 +2,8 @@
 """
 Hakee Discogsista vinyylien tiedot ja tallentaa historian sivua varten.
 
-  data/collection.json  oman kokoelman vinyylit: halvin hinta päivittäin
-                        (levyt ilman hintaa näkyvät sivulla omana listanaan)
+  data/collection.json  oman kokoelman vinyylit: halvin hinta päivittäin sekä
+                        tieto, onko levy ollut myynnissä kertaakaan seurannan aikana
   data/finland.json     Suomessa julkaistut vinyylit: halutuimmat ja kuumimmat,
                         toivelista- ja omistajamäärät sekä halvin hinta päivittäin
 
@@ -141,12 +141,18 @@ def update_collection():
         price, n, blocked = lowest_price(rid)
         rec["for_sale"] = n or 0
         rec["blocked"] = blocked
+        # Seuranta: onko levy ollut myynnissä edes kerran seurannan aikana
+        rec.setdefault("tracked_since", rec["points"][0]["d"] if rec.get("points") else TODAY_S)
+        if price is not None or (n or 0) > 0 or rec.get("points"):
+            rec["ever_for_sale"] = True
+        rec.setdefault("ever_for_sale", False)
         if price is not None:
             add_point(rec, {"p": price})
         else:
             rec["points"] = thin(rec.get("points", []))
         rec["has_price_today"] = price is not None
         print(f"  [{i}/{len(seen)}] {meta['artist']} – {meta['title']}: {price}")
+    store.setdefault("tracking_since", TODAY_S)
     save("collection.json", store)
 
 

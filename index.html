@@ -75,7 +75,7 @@
   <nav class="tabs" role="tablist" id="tabs">
     <button role="tab" data-tab="oma">Oma kokoelma</button>
     <button role="tab" data-tab="fi">Kotimaiset</button>
-    <button role="tab" data-tab="nop">Ei hintatietoja</button>
+    <button role="tab" data-tab="nop">Ei myynnissä</button>
   </nav>
   <div class="bar">
     <div class="pills" id="sub"></div>
@@ -129,15 +129,15 @@
     const last = toDate(s[s.length - 1].d);
     const now = avg(s, key, new Date(last - (smooth - 1) * DAY), last);
     const end = new Date(last - period * DAY);
-    let then = avg(s, key, new Date(end - (smooth - 1) * DAY), end);
+    let now2 = now, then = avg(s, key, new Date(end - (smooth - 1) * DAY), end), short = false;
     if (then == null) {
-      const first = toDate(s[0].d);
-      if (last - first < Math.min(period, 7) * DAY) return null;
-      then = avg(s, key, first, new Date(+first + (smooth - 1) * DAY));
+      // Historiaa vähemmän kuin valittu jakso: verrataan uusinta havaintoa ensimmäiseen (riittää jo 2 päivää)
+      if (last - toDate(s[0].d) < DAY) return null;
+      now2 = s[s.length - 1][key]; then = s[0][key]; short = true;
     }
-    if (now == null || !then) return null;
+    if (now2 == null || !then) return null;
     const since = new Date(last - Math.max(period, 30) * DAY);
-    return { now, then, abs: now - then, rel: (now - then) / then, spark: s.filter(p => toDate(p.d) >= since).map(p => p[key]) };
+    return { now: now2, then, short, abs: now2 - then, rel: (now2 - then) / then, spark: s.filter(p => toDate(p.d) >= since).map(p => p[key]) };
   }
   const latest = r => (r.points || [])[r.points.length - 1] || {};
   const latestPrice = r => { const s = (r.points || []).filter(p => p.p != null); return s.length ? s[s.length - 1].p : null; };
@@ -160,7 +160,7 @@
   }
 
   const emptyLi = msg => `<li class="empty">${msg}</li>`;
-  const NOHIST = "Ei vielä tarpeeksi historiaa. Muutokset alkavat näkyä noin viikon päivitysten jälkeen.";
+  const NOHIST = "Ei vielä vertailukohtaa. Muutokset näkyvät seuraavan yöllisen päivityksen jälkeen.";
 
   // ---------- näkymät ----------
   function upDown(store) {
@@ -173,7 +173,14 @@
     const down = rows.filter(x => x.c.rel < -0.005).sort((a, b) => a.c.rel - b.c.rel).slice(0, N);
     const li = (x, cls) => row(x.r, { right: money(x.c.now), sub: { cls, text: pct.format(x.c.rel) }, sp: spark(x.c.spark, cls) });
     const none = rows.length ? "Ei muutoksia valitulla jaksolla." : NOHIST;
-    return `<div class="cols">
+    let note = "";
+    if (rows.some(x => x.c.short)) {
+      const ds = Object.values(store.releases || {}).flatMap(r => (r.points || []).map(p => p.d)).sort();
+      const span = ds.length ? Math.round((toDate(ds[ds.length - 1]) - toDate(ds[0])) / DAY) : 0;
+      note = `<p class="hint">Historiaa vasta ${span} ${span === 1 ? "päivä" : "päivää"}, joten muutos lasketaan ensimmäiseen havaintoon verrattuna. ` +
+             `Alussa yksittäiset myynnit heiluttavat lukuja; ne tasaantuvat, kun historiaa kertyy.</p>`;
+    }
+    return note + `<div class="cols">
       <section><h2 class="up">▲ Nousseet</h2><ol>${up.map(x => li(x, "up")).join("") || emptyLi(none)}</ol></section>
       <section><h2 class="down">▼ Laskeneet</h2><ol>${down.map(x => li(x, "down")).join("") || emptyLi(none)}</ol></section></div>`;
   }
@@ -224,11 +231,16 @@
   }
 
   function noPriceView(store) {
-    const items = Object.values(store.releases || {}).filter(r => r.has_price_today === false)
+    const never = r => r.ever_for_sale === false || (r.ever_for_sale === undefined && r.has_price_today === false);
+    const items = Object.values(store.releases || {}).filter(never)
       .sort((a, b) => (a.artist || "").localeCompare(b.artist || "", "fi") || (a.title || "").localeCompare(b.title || "", "fi"));
+    const since = store.tracking_since;
+    const days = since ? Math.max(1, Math.round((toDate((store.updated || "").slice(0, 10) || since) - toDate(since)) / DAY) + 1) : 1;
     document.getElementById("hint").textContent =
-      `${items.length} vinyyliä kokoelmastasi, joita kukaan ei tällä hetkellä myy Discogsissa.`;
-    if (!items.length) return `<section><ol>${emptyLi("Kaikilla kokoelman vinyyleillä on hintatieto.")}</ol></section>`;
+      `${items.length} vinyyliä kokoelmastasi, joita ei ole ollut Discogsissa myynnissä kertaakaan seurannan aikana ` +
+      `(seurantaa ${days} ${days === 1 ? "päivä" : "päivää"}${since ? ", alkaen " + toDate(since).toLocaleDateString("fi-FI") : ""}). ` +
+      `Lista tarkentuu ajan myötä: levy poistuu, kun se tulee myyntiin.`;
+    if (!items.length) return `<section><ol>${emptyLi("Kaikki kokoelman vinyylit ovat olleet myynnissä seurannan aikana.")}</ol></section>`;
     return `<section><ul class="plain">${items.map(r =>
       `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.artist)} – ${esc(r.title)}</a>${r.year ? ` <span class="y">(${r.year})</span>` : ""}</li>`).join("")}</ul></section>`;
   }
@@ -295,8 +307,9 @@
     for (let i = 0; i < 40; i++) {
       const r = mk(i, "Artisti"); const priced = rnd() > 0.2;
       r.points = priced ? series(8 + rnd() * 60, (rnd() - 0.5) * 0.006, 0.03, "p") : [];
-      r.has_price_today = priced; oma.releases[i] = r;
+      r.has_price_today = priced; r.ever_for_sale = priced; oma.releases[i] = r;
     }
+    oma.tracking_since = new Date(today - days * DAY).toISOString().slice(0, 10);
     const fi = { currency: "EUR", demo: true, updated: new Date(today).toISOString(), releases: {}, wanted: [], hot: [] };
     for (let i = 0; i < 60; i++) {
       const r = mk(i, "Yhtye"); const w0 = 20 + rnd() * 900, h0 = 5 + rnd() * 1500;
