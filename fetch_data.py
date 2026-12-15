@@ -132,7 +132,29 @@ def update_collection():
             break
         page += 1
 
-    # kokoelmasta poistetut levyt pois
+    # Seurannan alku: aikaisin tallennettu havainto
+    first_dates = [v["points"][0]["d"] for v in store["releases"].values() if v.get("points")]
+    store["tracking_since"] = min(first_dates + [store.get("tracking_since", TODAY_S), TODAY_S])
+
+    # Ei myynnissä -listalta lähteneet. Ensimmäisellä kerralla täydennetään historiasta:
+    # levy, jonka ensimmäinen hinta on seurannan alun jälkeen, tuli myyntiin sinä päivänä.
+    left = store.setdefault("left", [])
+    if not store.get("left_backfilled"):
+        for rid, v in store["releases"].items():
+            pts = v.get("points") or []
+            if pts and pts[0]["d"] > store["tracking_since"] and not any(x["id"] == rid for x in left):
+                left.append({"id": rid, "d": pts[0]["d"], "why": "myyntiin", "p": pts[0].get("p"),
+                             **{k: v.get(k) for k in ("title", "artist", "year", "url")}})
+        store["left_backfilled"] = True
+
+    def never_for_sale(v):
+        return v.get("ever_for_sale") is False or (v.get("ever_for_sale") is None and not v.get("points"))
+
+    # kokoelmasta poistetut levyt pois (ja kirjataan lähteneiksi, jos olivat Ei myynnissä -listalla)
+    for rid, v in store["releases"].items():
+        if rid not in seen and never_for_sale(v):
+            left.append({"id": rid, "d": TODAY_S, "why": "poistettu kokoelmasta", "p": None,
+                         **{k: v.get(k) for k in ("title", "artist", "year", "url")}})
     store["releases"] = {k: v for k, v in store["releases"].items() if k in seen}
     print(f"Kokoelma: {len(seen)} vinyyliä")
     for i, (rid, meta) in enumerate(seen.items(), 1):
@@ -143,8 +165,12 @@ def update_collection():
         rec["blocked"] = blocked
         # Seuranta: onko levy ollut myynnissä edes kerran seurannan aikana
         rec.setdefault("tracked_since", rec["points"][0]["d"] if rec.get("points") else TODAY_S)
+        was_never = "ever_for_sale" in rec and never_for_sale(rec)
         if price is not None or (n or 0) > 0 or rec.get("points"):
             rec["ever_for_sale"] = True
+            if was_never:  # oli Ei myynnissä -listalla, tuli nyt myyntiin
+                left.append({"id": rid, "d": TODAY_S, "why": "myyntiin", "p": price,
+                             **{k: meta.get(k) for k in ("title", "artist", "year", "url")}})
         rec.setdefault("ever_for_sale", False)
         if price is not None:
             add_point(rec, {"p": price})
@@ -152,7 +178,9 @@ def update_collection():
             rec["points"] = thin(rec.get("points", []))
         rec["has_price_today"] = price is not None
         print(f"  [{i}/{len(seen)}] {meta['artist']} – {meta['title']}: {price}")
-    store.setdefault("tracking_since", TODAY_S)
+    # lähteneet säilytetään vuoden, uusimmat ensin
+    keep_from = (TODAY - timedelta(days=365)).isoformat()
+    store["left"] = sorted([x for x in left if x["d"] >= keep_from], key=lambda x: x["d"], reverse=True)
     save("collection.json", store)
 
 

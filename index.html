@@ -240,8 +240,18 @@
       `${items.length} vinyyliä kokoelmastasi, joita ei ole ollut Discogsissa myynnissä kertaakaan seurannan aikana ` +
       `(seurantaa ${days} ${days === 1 ? "päivä" : "päivää"}${since ? ", alkaen " + toDate(since).toLocaleDateString("fi-FI") : ""}). ` +
       `Lista tarkentuu ajan myötä: levy poistuu, kun se tulee myyntiin.`;
-    if (!items.length) return `<section><ol>${emptyLi("Kaikki kokoelman vinyylit ovat olleet myynnissä seurannan aikana.")}</ol></section>`;
-    return `<section><ul class="plain">${items.map(r =>
+    // Listalta lähteneet viimeisen 30 päivän aikana
+    const from30 = new Date(toDate((store.updated || "").slice(0, 10) || "2100-01-01") - 30 * DAY);
+    const left = (store.left || []).filter(x => toDate(x.d) >= from30);
+    const leftHtml = `<section style="margin-bottom:12px"><h2>Lähteneet listalta (30 pv)</h2>${left.length
+      ? `<ul class="plain">${left.map(x =>
+          `<li><span class="y">${toDate(x.d).toLocaleDateString("fi-FI")}</span> ` +
+          `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.artist)} – ${esc(x.title)}</a>${x.year ? ` <span class="y">(${x.year})</span>` : ""}` +
+          ` <span class="y">· ${x.why === "myyntiin" ? "tuli myyntiin" + (x.p != null ? " " + money(x.p) : "") : esc(x.why)}</span></li>`).join("")}</ul>`
+      : `<ol>${emptyLi("Ei lähteneitä viimeisen 30 päivän aikana.")}</ol>`}</section>`;
+
+    if (!items.length) return leftHtml + `<section><ol>${emptyLi("Kaikki kokoelman vinyylit ovat olleet myynnissä seurannan aikana.")}</ol></section>`;
+    return leftHtml + `<section><h2>Listalla nyt (${items.length})</h2><ul class="plain">${items.map(r =>
       `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.artist)} – ${esc(r.title)}</a>${r.year ? ` <span class="y">(${r.year})</span>` : ""}</li>`).join("")}</ul></section>`;
   }
 
@@ -309,6 +319,8 @@
       r.points = priced ? series(8 + rnd() * 60, (rnd() - 0.5) * 0.006, 0.03, "p") : [];
       r.has_price_today = priced; r.ever_for_sale = priced; oma.releases[i] = r;
     }
+    oma.left = [3, 9, 17].map((k, j) => ({ ...mk(40 + k, "Artisti"), d: new Date(today - (j * 9 + 2) * DAY).toISOString().slice(0, 10),
+      why: j === 2 ? "poistettu kokoelmasta" : "myyntiin", p: j === 2 ? null : +(15 + rnd() * 40).toFixed(2) }));
     oma.tracking_since = new Date(today - days * DAY).toISOString().slice(0, 10);
     const fi = { currency: "EUR", demo: true, updated: new Date(today).toISOString(), releases: {}, wanted: [], hot: [] };
     for (let i = 0; i < 60; i++) {
